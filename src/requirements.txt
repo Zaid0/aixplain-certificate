@@ -1,0 +1,4 @@
+aiXplain==0.2.35
+aiohttp==3.12.15
+fastapi==0.118.0
+uvicorn==0.37.0

@@ -146,41 +146,68 @@ Always provide accurate, well-sourced information with proper citations. When un
                 - top_k (int, optional): Number of results to return (default 5)
                 - section_type (str, optional): Filter by 'article' or 'recital'
                 """
-                import os
+                import requests
                 import json
+                import os
                 
                 try:
-                    from aixplain.factories import IndexFactory
+                    api_key = os.environ.get("TEAM_API_KEY") or os.environ.get("AIXPLAIN_API_KEY") or "fe76ad0446667553fbf9963b9daed63bdb3f8110d9f86a27b89d1531a37ec8b2"
+                    if not api_key:
+                        return "Error: API key not found in environment variables"
                     
-                    # Load the existing index
-                    index_id = "68d90cd8536b9dd4a9d68d8f"
-                    index = IndexFactory.get(index_id)
+                    INDEX_ID = "68d90cd8536b9dd4a9d68d8f"
                     
-                    search_params = {"query": query, "top_k": top_k}
-                    if section_type:
-                        search_params["filters"] = {"section_type": section_type}
+                    headers = {
+                        "x-api-key": api_key,
+                        "Content-Type": "application/json"
+                    }
                     
-                    results = index.run(search_params)
+                    payload = {
+                        "action": "search",
+                        "data": query,
+                        "dataType": "text",
+                        "payload": {"top_k": top_k}
+                    }
                     
-                    if not results or not results.get("data"):
-                        return f"No GDPR documents found for query: {query}"
+                    if section_type and section_type.lower() in ["article", "recital"]:
+                        payload["filter"] = {
+                            "field": "section_type",
+                            "operator": "==",
+                            "value": section_type.lower()
+                        }
                     
-                    formatted_results = f"**GDPR Search Results for '{query}':**\n\n"
+                    response = requests.post(
+                        f"https://models.aixplain.com/api/v2/execute/{INDEX_ID}",
+                        headers=headers,
+                        json=payload,
+                        timeout=15
+                    )
                     
-                    search_results = results.get("data", [])
-                    for i, result in enumerate(search_results[:top_k], 1):
-                        content = result.get("text", "No content available")
-                        metadata = result.get("metadata", {})
+                    if 200 <= response.status_code < 300:
+                        raw_content = response.content.decode('utf-8')
+                        result = json.loads(raw_content)
                         
-                        formatted_results += f"{i}. **{metadata.get('section_type', 'Document')} {metadata.get('section_number', '')}**\n"
-                        formatted_results += f"   Content: {content[:200]}...\n"
-                        formatted_results += f"   Relevance Score: {result.get('score', 'N/A')}\n\n"
-                    
-                    return formatted_results
-                    
+                        if not result or not result.get("data"):
+                            return f"No GDPR documents found for query: {query}"
+                        
+                        formatted_results = f"**GDPR Search Results for '{query}':**\n\n"
+                        
+                        search_results = result.get("data", [])
+                        for i, item in enumerate(search_results[:top_k], 1):
+                            content = item.get("text", "No content available")
+                            metadata = item.get("metadata", {})
+                            score = item.get("score", "N/A")
+                            
+                            formatted_results += f"{i}. **{metadata.get('section_type', 'Document')} {metadata.get('section_number', '')}**\n"
+                            formatted_results += f"   Content: {content[:200]}...\n"
+                            formatted_results += f"   Relevance Score: {score}\n\n"
+                        
+                        return formatted_results
+                    else:
+                        return f"Error: Request failed with status code {response.status_code}"
+                        
                 except Exception as e:
                     return f"Error searching GDPR documents: {str(e)}"
-            
             tools.append(
                 AgentFactory.create_custom_python_code_tool(
                     name="search gdpr documents",
